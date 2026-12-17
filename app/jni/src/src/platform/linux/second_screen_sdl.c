@@ -1148,13 +1148,19 @@ static void handle_tap(float x, float y) {
 }
 
 // The leased panel's touches: a finger going down taps, as SDL_FINGERDOWN does
-// on the window.
+// on the window. Every change is read, so a quick tap whose press and release
+// arrive together still taps, and a finger moving while down does not tap again.
+static bool lease_finger_down;
 static void poll_lease_touch(void) {
   struct dsl_touch_point point;
-  if (!ss_touch || !dsl_touch_read(ss_touch, &point) || !point.down) return;
-  float x, y;
-  dsl_touch_to_upright(&point, ss_rotation, &x, &y);
-  handle_tap(x * W, y * H);
+  while (ss_touch && dsl_touch_read(ss_touch, &point)) {
+    if (point.down && !lease_finger_down) {
+      float x, y;
+      dsl_touch_to_upright(&point, ss_rotation, &x, &y);
+      handle_tap(x * W, y * H);
+    }
+    lease_finger_down = point.down;
+  }
 }
 
 static void present(void) {

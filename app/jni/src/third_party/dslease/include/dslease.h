@@ -23,6 +23,8 @@ struct dsl_lease;
 /* Connects to the Wayland display named display_name (NULL: $WAYLAND_DISPLAY) and leases the connector named
  * connector_name (for example "DSI-1"; NULL: the first one offered). Blocks until the compositor grants or refuses. */
 struct dsl_lease *dsl_lease_request(const char *display_name, const char *connector_name);
+/* Would dsl_lease_request find that connector? Asks the compositor without leasing (waits as dsl_lease_request does). */
+bool dsl_lease_offered(const char *display_name, const char *connector_name);
 /* The leased DRM file descriptor: a DRM master that holds only the leased connector, CRTC and plane. */
 int dsl_lease_fd(const struct dsl_lease *lease);
 uint32_t dsl_lease_connector_id(const struct dsl_lease *lease);
@@ -40,7 +42,7 @@ struct dsl_kms_target {
 
 /* Picks the connector's mode, the CRTC and plane, and reads the panel orientation. */
 int dsl_kms_find_target(int fd, uint32_t connector_id, struct dsl_kms_target *target);
-/* Links the connector to the CRTC with the mode, the CRTC left inactive, so a Vulkan VK_KHR_display swapchain on
+/* Links the connector to the CRTC with the mode, the CRTC left inactive (nothing done when it is linked already), so a Vulkan VK_KHR_display swapchain on
  * the lease finds a CRTC for the connector. Not needed before dsl_panel_open, whose first commit does it. */
 int dsl_kms_link_connector(int fd, const struct dsl_kms_target *target);
 
@@ -77,9 +79,18 @@ struct dsl_touch_point {
 /* Opens and grabs the evdev touchscreen whose name is device_name (for example "bottom_touchscreen"). */
 struct dsl_touch *dsl_touch_open(const char *device_name);
 int dsl_touch_fd(const struct dsl_touch *touch);
-/* Reads all pending events without blocking. True when the first finger's state changed since the last call. */
+/* Reads pending events without blocking and gives the first finger's next change. True with a change in *point,
+ * false when there is none left (*point is then the last state). Call it until it returns false: a quick tap whose
+ * press and release arrive together is two changes. */
 bool dsl_touch_read(struct dsl_touch *touch, struct dsl_touch_point *point);
 void dsl_touch_close(struct dsl_touch *touch);
+/* A thread that reads the touchscreen and calls fn with each change of the first finger (and a lifted finger when the
+ * device goes away); it opens the device again every 2 s while it is missing: dsl_touch_thread.c */
+struct dsl_touch_thread;
+typedef void (*dsl_touch_fn)(const struct dsl_touch_point *point, void *data);
+struct dsl_touch_thread *dsl_touch_thread_start(const char *device_name, dsl_touch_fn fn, void *data);
+void dsl_touch_thread_stop(struct dsl_touch_thread *thread);
+
 /* Turns a point in the device's axes into the upright picture's 0..1 axes, for a panel mounted at rotation. */
 void dsl_touch_to_upright(const struct dsl_touch_point *point, int rotation, float *x, float *y);
 
